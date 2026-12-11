@@ -1,0 +1,9 @@
+services:
+  stage:
+    build: .
+    env_file: .env
+    volumes:
+      - ./out:/out
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
