@@ -1,0 +1,8 @@
+.git
+.env
+.env.*
+out
+__pycache__
+*.sqlite3
+*.adi
+integration-results*.json
