@@ -1,8 +1,6 @@
-"""Protocol primitives based on QRZ.RU support's December 2026 response.
-
-The full wire-format specification is not yet verified. No automatic uploads.
-"""
+"""QRZ.RU Logbook API transport, specification 2026-12-11."""
 import time
+import json
 import uuid
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -47,7 +45,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 class Transport:
-    """Experimental form-encoded read-only transport; encoding awaits verification."""
+    """Serial HTTPS form transport; no redirects."""
     def __init__(self, key, *, opener=None, clock=time.monotonic, sleep=time.sleep):
         if not key.startswith("qlb_") or len(key) <= 4 or any(c.isspace() for c in key):
             raise ValueError("Invalid Logbook key")
@@ -57,8 +55,8 @@ class Transport:
         self._next = 0.0
 
     def request(self, action, params=None):
-        if action not in ("status", "fetch"):
-            raise ValueError("Only read actions enabled pending wire specification")
+        if action not in ("status", "fetch", "insert"):
+            raise ValueError("Unsupported action")
         params = dict(params or {})
         if {"apikey", "agent"} & params.keys():
             raise ValueError("Reserved parameter")
@@ -74,12 +72,41 @@ class Transport:
                           method="POST")
         try:
             with self._opener.open(request, timeout=30) as response:
-                return response.read(MAX_BODY + 1)
+                raw = response.read(32_000_001)
+                if len(raw) > 32_000_000:
+                    raise RuntimeError("Oversized API response")
+                return raw
         except HTTPError as exc:
-            if exc.code == 429:
+            if exc.code in (429, 503):
                 delay = retry_delay(exc.headers.get("Retry-After"))
                 self._next = max(self._next, self._clock() + delay)
                 raise RateLimited(delay) from None
             raise RuntimeError(f"QRZ.RU HTTP {exc.code}") from None
         except (URLError, TimeoutError, OSError):
             raise RuntimeError("QRZ.RU connection failed") from None
+
+    def call(self, action, params=None):
+        try:
+            result = json.loads(self.request(action, params))
+        except (ValueError, UnicodeError):
+            raise RuntimeError("Invalid QRZ.RU JSON response") from None
+        if not isinstance(result, dict) or result.get("result") != "ok" or "reason" in result:
+            raise RuntimeError("QRZ.RU rejected request; inspect account and API permissions")
+        return result
+
+    def insert(self, adif, count):
+        if not 1 <= count <= 100:
+            raise ValueError("Invalid insert record count")
+        response = self.call("insert", {"adif": adif})
+        items = response.get("items")
+        if not isinstance(items, list) or response.get("count") != count or len(items) != count:
+            raise RuntimeError("Incomplete insert response")
+        for i, item in enumerate(items):
+            if not isinstance(item, dict) or item.get("index") != i:
+                raise RuntimeError("Invalid insert index")
+            if item.get("status") in ("inserted", "duplicate"):
+                if type(item.get("logid")) is not int or item["logid"] <= 0:
+                    raise RuntimeError("Missing remote ID")
+            elif item.get("status") != "rejected" or not isinstance(item.get("error"), str):
+                raise RuntimeError("Unknown insert result")
+        return items

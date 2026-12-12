@@ -28,7 +28,7 @@ class ProtocolTests(unittest.TestCase):
         api.request("status")
         sleep.assert_called_once_with(2.0)
         with self.assertRaises(ValueError):
-            api.request("insert")
+            api.request("delete")
         with self.assertRaises(ValueError):
             api.request("fetch",{"apikey":"override"})
     def test_429(self):

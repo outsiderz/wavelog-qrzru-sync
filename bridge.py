@@ -39,7 +39,7 @@ FIELDS = ("CALL", "QSO_DATE", "TIME_ON", "TIME_OFF", "QSO_DATE_OFF",
           "BAND", "MODE", "SUBMODE", "FREQ", "RST_SENT", "RST_RCVD",
           "STATION_CALLSIGN", "MY_GRIDSQUARE", "MY_STATE", "MY_CNTY",
           "MY_CQ_ZONE", "MY_ITU_ZONE", "PROP_MODE", "SAT_NAME", "SAT_MODE",
-          "BAND_RX", "FREQ_RX")
+          "BAND_RX", "FREQ_RX", "APP_QRZRU_CLIENTID")
 
 def batches(items):
     header = "<ADIF_VER:5>3.1.4<EOH>\n"
