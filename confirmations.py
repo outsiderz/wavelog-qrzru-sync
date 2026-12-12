@@ -2,6 +2,23 @@
 import json
 from datetime import datetime, timedelta, timezone
 
+def normalize_item(item):
+    """QRZ.RU JSON fetch returns ADIF fields, including string metadata."""
+    if not isinstance(item, dict):
+        raise RuntimeError("Unexpected fetch item; cursor unchanged")
+    raw_id = item.get("APP_QRZRU_LOGID")
+    if isinstance(raw_id, str) and raw_id.isascii() and raw_id.isdecimal():
+        logid = int(raw_id)
+    elif type(raw_id) is int:
+        logid = raw_id
+    else:
+        raise RuntimeError("Invalid fetch logid; cursor unchanged")
+    status = item.get("APP_QRZRU_STATUS")
+    if not 0 < logid <= 2**63 - 1 or status not in ("N", "C"):
+        raise RuntimeError("Invalid fetch metadata; cursor unchanged")
+    # Keep every original ADIF field and stable normalized keys in the cache.
+    return {**item, "logid": logid, "status": status}
+
 def pull(api, db, destination, clock=lambda: datetime.now(timezone.utc)):
     db.execute("CREATE TABLE IF NOT EXISTS qrzru_cache (destination TEXT, logid INTEGER, data TEXT NOT NULL, PRIMARY KEY(destination,logid))")
     db.execute("CREATE TABLE IF NOT EXISTS qrzru_cursor (destination TEXT PRIMARY KEY, since TEXT NOT NULL)")
@@ -19,9 +36,10 @@ def pull(api, db, destination, clock=lambda: datetime.now(timezone.utc)):
         items = response.get("items")
         if not isinstance(items,list) or response.get("count") != len(items) or len(items)>500:
             raise RuntimeError("Unexpected fetch response; cursor unchanged")
+        items = [normalize_item(item) for item in items]
         previous = after
         for item in items:
-            if not isinstance(item,dict) or type(item.get("logid")) is not int or item["logid"]<=previous or item.get("status") not in ("N","C"):
+            if item["logid"]<=previous:
                 raise RuntimeError("Unexpected fetch item; cursor unchanged")
             previous = item["logid"]
         with db:
