@@ -1,7 +1,8 @@
 """Explicit opt-in upload; Wavelog is read-only. No remote deletion or replacement."""
 import os
 import time
-import logging
+import sys
+from confirmations import pull
 import hashlib
 from pathlib import Path
 from bridge import fetch, batches
@@ -50,10 +51,31 @@ def main():
     api = Transport(key)
     state = DeliveryState(Path(os.getenv("OUTPUT_DIR", "out")) / "delivery.sqlite3")
     try:
-        result = upload(fetch(), station, destination, state, api)
-        print(f"Accepted or duplicate: {result['sent']}; rejected: {result['rejected']}")
-        if result["rejected"]:
-            raise SystemExit(2)
+        loop = "--loop" in sys.argv
+        interval = int(os.getenv("SYNC_INTERVAL", "900"))
+        if interval < 60:
+            raise ValueError("SYNC_INTERVAL must be at least 60")
+        while True:
+            delay = interval
+            try:
+                result = upload(fetch(), station, destination, state, api)
+                print(f"Accepted or duplicate: {result['sent']}; rejected: {result['rejected']}", flush=True)
+                count = pull(api, state.db, destination)
+                print(f"QRZ.RU cache refreshed: {count} records", flush=True)
+                if result["rejected"] and not loop:
+                    raise SystemExit(2)
+            except RateLimited as exc:
+                if not loop:
+                    raise
+                delay = max(interval, exc.delay)
+                print("QRZ.RU temporarily unavailable; retry scheduled", flush=True)
+            except Exception:
+                if not loop:
+                    raise
+                print("Sync cycle failed; retry scheduled; no secrets logged", flush=True)
+            if not loop:
+                break
+            time.sleep(delay)
     finally:
         state.close()
 

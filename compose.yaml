@@ -7,3 +7,14 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+  sync:
+    profiles: ["sync"]
+    build: .
+    env_file: .env
+    entrypoint: ["python", "sync.py", "--loop"]
+    volumes:
+      - ./out:/out
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
